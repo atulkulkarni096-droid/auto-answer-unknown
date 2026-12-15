@@ -45,6 +45,8 @@ class MainActivity : AppCompatActivity() {
     private var pulseAnimator: ObjectAnimator? = null
     private var isMarathi: Boolean = true
     private var currentTab: Int = 0
+    private var scheduleStartHour: Int = 22
+    private var scheduleEndHour: Int = 7
 
     private lateinit var subtitleText: TextView
     private lateinit var langBtn: Button
@@ -63,6 +65,12 @@ class MainActivity : AppCompatActivity() {
     private lateinit var testVoiceButton: Button
     private lateinit var testCallButton: Button
     private lateinit var testCallStatusText: TextView
+
+    private lateinit var scheduleSwitch: Switch
+    private lateinit var scheduleStartLabel: TextView
+    private lateinit var scheduleStartValueText: TextView
+    private lateinit var scheduleEndLabel: TextView
+    private lateinit var scheduleEndValueText: TextView
 
     private lateinit var permTitle: TextView
     private lateinit var permStatusText: TextView
@@ -91,6 +99,8 @@ class MainActivity : AppCompatActivity() {
 
         val prefs = getSharedPreferences("auto_answer_prefs", Context.MODE_PRIVATE)
         isMarathi = prefs.getString("lang", "mr") == "mr"
+        scheduleStartHour = prefs.getInt("schedule_start_hour", 22).coerceIn(0, 23)
+        scheduleEndHour = prefs.getInt("schedule_end_hour", 7).coerceIn(0, 23)
 
         val outerLayout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -325,6 +335,9 @@ class MainActivity : AppCompatActivity() {
                     .putBoolean("voice_enabled", voiceSwitch.isChecked)
                     .putBoolean("speaker_enabled", speakerSwitch.isChecked)
                     .putString("greeting_text", greetingInput.text.toString().trim())
+                    .putBoolean("schedule_enabled", scheduleSwitch.isChecked)
+                    .putInt("schedule_start_hour", scheduleStartHour)
+                    .putInt("schedule_end_hour", scheduleEndHour)
                     .apply()
                 updateHeroCard()
                 val toastMsg = if (isMarathi) "सेटिंग्ज सेव्ह झाल्या!" else "Settings saved!"
@@ -379,6 +392,108 @@ class MainActivity : AppCompatActivity() {
         mainCard.addView(testCallButton)
         mainCard.addView(testCallStatusText)
 
+        val scheduleCard = makeCard()
+        scheduleSwitch = Switch(this).apply {
+            setTextColor(Color.parseColor("#FFF7ED"))
+            textSize = 16f
+            isChecked = prefs.getBoolean("schedule_enabled", false)
+            styleSwitch(this)
+            setOnCheckedChangeListener { _, isChecked ->
+                prefs.edit().putBoolean("schedule_enabled", isChecked).apply()
+            }
+        }
+
+        fun formatHour(h: Int): String = String.format(Locale.US, "%02d:00", h.coerceIn(0, 23))
+
+        fun makeHourStepperRow(
+            labelView: TextView,
+            valueView: TextView,
+            onMinus: () -> Unit,
+            onPlus: () -> Unit
+        ): LinearLayout {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = 18 }
+            }
+            labelView.apply {
+                textSize = 14f
+                setTextColor(Color.parseColor("#FDBA74"))
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            val minusBtn = Button(this).apply {
+                text = "-"
+                textSize = 16f
+                setTypeface(null, Typeface.BOLD)
+                setTextColor(Color.WHITE)
+                background = makeButtonBg("#4A2C1D", 18f)
+                layoutParams = LinearLayout.LayoutParams(104, 92)
+                setOnClickListener { onMinus() }
+            }
+            valueView.apply {
+                textSize = 15f
+                setTypeface(null, Typeface.BOLD)
+                setTextColor(Color.parseColor("#FFF7ED"))
+                gravity = Gravity.CENTER
+                layoutParams = LinearLayout.LayoutParams(150, LinearLayout.LayoutParams.WRAP_CONTENT)
+            }
+            val plusBtn = Button(this).apply {
+                text = "+"
+                textSize = 16f
+                setTypeface(null, Typeface.BOLD)
+                setTextColor(Color.WHITE)
+                background = makeButtonBg("#EA580C", 18f)
+                layoutParams = LinearLayout.LayoutParams(104, 92)
+                setOnClickListener { onPlus() }
+            }
+            row.addView(labelView)
+            row.addView(minusBtn)
+            row.addView(valueView)
+            row.addView(plusBtn)
+            return row
+        }
+
+        scheduleStartLabel = TextView(this)
+        scheduleStartValueText = TextView(this).apply { text = formatHour(scheduleStartHour) }
+        val startRow = makeHourStepperRow(
+            scheduleStartLabel,
+            scheduleStartValueText,
+            onMinus = {
+                scheduleStartHour = (scheduleStartHour + 23) % 24
+                scheduleStartValueText.text = formatHour(scheduleStartHour)
+                prefs.edit().putInt("schedule_start_hour", scheduleStartHour).apply()
+            },
+            onPlus = {
+                scheduleStartHour = (scheduleStartHour + 1) % 24
+                scheduleStartValueText.text = formatHour(scheduleStartHour)
+                prefs.edit().putInt("schedule_start_hour", scheduleStartHour).apply()
+            }
+        )
+
+        scheduleEndLabel = TextView(this)
+        scheduleEndValueText = TextView(this).apply { text = formatHour(scheduleEndHour) }
+        val endRow = makeHourStepperRow(
+            scheduleEndLabel,
+            scheduleEndValueText,
+            onMinus = {
+                scheduleEndHour = (scheduleEndHour + 23) % 24
+                scheduleEndValueText.text = formatHour(scheduleEndHour)
+                prefs.edit().putInt("schedule_end_hour", scheduleEndHour).apply()
+            },
+            onPlus = {
+                scheduleEndHour = (scheduleEndHour + 1) % 24
+                scheduleEndValueText.text = formatHour(scheduleEndHour)
+                prefs.edit().putInt("schedule_end_hour", scheduleEndHour).apply()
+            }
+        )
+
+        scheduleCard.addView(scheduleSwitch)
+        scheduleCard.addView(startRow)
+        scheduleCard.addView(endRow)
+
         val permCard = makeCard()
         permTitle = TextView(this).apply {
             textSize = 15f
@@ -405,6 +520,7 @@ class MainActivity : AppCompatActivity() {
         permCard.addView(fixPermBtn)
 
         homeCol.addView(mainCard)
+        homeCol.addView(scheduleCard)
         homeCol.addView(permCard)
         homePage.addView(homeCol)
 
@@ -607,6 +723,9 @@ class MainActivity : AppCompatActivity() {
             saveButton.text = "सेटिंग्ज सेव्ह करा"
             testVoiceButton.text = "आवाज तपासा"
             testCallButton.text = "📞 अ‍ॅपमध्ये टेस्ट कॉल करून पहा"
+            scheduleSwitch.text = "वेळेनुसार वेळापत्रक"
+            scheduleStartLabel.text = "सुरू वेळ"
+            scheduleEndLabel.text = "बंद वेळ"
             permTitle.text = "सेटअप चेकलिस्ट"
             fixPermBtn.text = "बाकी परवानग्या / बॅटरी सुरू करा"
             blockTitle.text = "स्पॅम / ब्लॉकलिस्ट (Auto-Reject)"
@@ -630,6 +749,9 @@ class MainActivity : AppCompatActivity() {
             saveButton.text = "Save Settings"
             testVoiceButton.text = "Test Voice"
             testCallButton.text = "📞 Test Call Inside App"
+            scheduleSwitch.text = "Schedule / Quiet Hours"
+            scheduleStartLabel.text = "Start Hour"
+            scheduleEndLabel.text = "End Hour"
             permTitle.text = "Setup Checklist"
             fixPermBtn.text = "Grant Missing Permissions / Battery"
             blockTitle.text = "Spam / Blocklist (Auto-Reject)"
