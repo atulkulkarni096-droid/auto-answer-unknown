@@ -1,9 +1,13 @@
 package com.example.autoanswer
 
 import android.Manifest
+import android.animation.ObjectAnimator
+import android.animation.PropertyValuesHolder
+import android.animation.ValueAnimator
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -38,6 +42,7 @@ class MainActivity : AppCompatActivity() {
     private var tts: TextToSpeech? = null
     private val testHandler = Handler(Looper.getMainLooper())
     private var testRunnable: Runnable? = null
+    private var pulseAnimator: ObjectAnimator? = null
     private var isMarathi: Boolean = true
     private var currentTab: Int = 0
 
@@ -205,6 +210,14 @@ class MainActivity : AppCompatActivity() {
             )
         }
 
+        val kesariThumbTint = ColorStateList.valueOf(Color.parseColor("#F59E0B"))
+        val kesariTrackTint = ColorStateList.valueOf(Color.parseColor("#66FB923C"))
+
+        fun styleSwitch(sw: Switch) {
+            sw.thumbTintList = kesariThumbTint
+            sw.trackTintList = kesariTrackTint
+        }
+
         // --- TAB 1: HOME ---
         homePage = ScrollView(this).apply { setPadding(40, 4, 40, 20) }
         val homeCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -214,6 +227,7 @@ class MainActivity : AppCompatActivity() {
             setTextColor(Color.parseColor("#FFF7ED"))
             textSize = 16f
             isChecked = prefs.getBoolean("enabled", true)
+            styleSwitch(this)
             setOnCheckedChangeListener { _, isChecked ->
                 prefs.edit().putBoolean("enabled", isChecked).apply()
                 updateHeroCard()
@@ -228,6 +242,8 @@ class MainActivity : AppCompatActivity() {
         delaySeekBar = SeekBar(this).apply {
             max = 10
             progress = delayValue
+            progressTintList = kesariThumbTint
+            thumbTintList = ColorStateList.valueOf(Color.parseColor("#FB923C"))
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
                     delayLabel.text = if (isMarathi) "कॉल उचलण्यापूर्वी वेळ: ${progress} से." else "Answer Delay: ${progress}s"
@@ -241,6 +257,7 @@ class MainActivity : AppCompatActivity() {
             setTextColor(Color.parseColor("#FFF7ED"))
             textSize = 15f
             isChecked = prefs.getBoolean("voice_enabled", true)
+            styleSwitch(this)
             setPadding(0, 24, 0, 10)
         }
 
@@ -248,6 +265,7 @@ class MainActivity : AppCompatActivity() {
             setTextColor(Color.parseColor("#FFF7ED"))
             textSize = 15f
             isChecked = prefs.getBoolean("speaker_enabled", true)
+            styleSwitch(this)
             setPadding(0, 10, 0, 14)
         }
 
@@ -326,7 +344,6 @@ class MainActivity : AppCompatActivity() {
         btnRow.addView(saveButton)
         btnRow.addView(testVoiceButton)
 
-        // Step 2: In-App Test Call Simulator
         testCallButton = Button(this).apply {
             setTextColor(Color.WHITE)
             isAllCaps = false
@@ -668,6 +685,26 @@ class MainActivity : AppCompatActivity() {
             setColor(Color.parseColor(if (enabled) "#10B981" else "#F59E0B"))
         }
         statusDot.background = dotBg
+
+        pulseAnimator?.cancel()
+        if (enabled) {
+            pulseAnimator = ObjectAnimator.ofPropertyValuesHolder(
+                statusDot,
+                PropertyValuesHolder.ofFloat(View.SCALE_X, 1f, 1.35f),
+                PropertyValuesHolder.ofFloat(View.SCALE_Y, 1f, 1.35f),
+                PropertyValuesHolder.ofFloat(View.ALPHA, 1f, 0.45f)
+            ).apply {
+                duration = 900L
+                repeatCount = ValueAnimator.INFINITE
+                repeatMode = ValueAnimator.REVERSE
+                start()
+            }
+        } else {
+            statusDot.scaleX = 1f
+            statusDot.scaleY = 1f
+            statusDot.alpha = 1f
+        }
+
         statusHeroTitle.text = if (isMarathi) {
             if (enabled) "संरक्षण: सुरू (ACTIVE)" else "संरक्षण: थांबलेले (PAUSED)"
         } else {
@@ -764,6 +801,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        pulseAnimator?.cancel()
         testRunnable?.let { testHandler.removeCallbacks(it) }
         tts?.stop()
         tts?.shutdown()
