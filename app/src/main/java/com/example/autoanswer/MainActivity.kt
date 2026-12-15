@@ -9,6 +9,8 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.PowerManager
 import android.provider.Settings
 import android.speech.tts.TextToSpeech
@@ -34,6 +36,8 @@ import java.util.Locale
 class MainActivity : AppCompatActivity() {
 
     private var tts: TextToSpeech? = null
+    private val testHandler = Handler(Looper.getMainLooper())
+    private var testRunnable: Runnable? = null
     private var isMarathi: Boolean = true
     private var currentTab: Int = 0
 
@@ -52,6 +56,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var chipLabel: TextView
     private lateinit var saveButton: Button
     private lateinit var testVoiceButton: Button
+    private lateinit var testCallButton: Button
+    private lateinit var testCallStatusText: TextView
 
     private lateinit var permTitle: TextView
     private lateinit var permStatusText: TextView
@@ -320,6 +326,30 @@ class MainActivity : AppCompatActivity() {
         btnRow.addView(saveButton)
         btnRow.addView(testVoiceButton)
 
+        // Step 2: In-App Test Call Simulator
+        testCallButton = Button(this).apply {
+            setTextColor(Color.WHITE)
+            isAllCaps = false
+            background = makeButtonBg("#0F766E")
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = 14 }
+            setOnClickListener { runInAppCallTest() }
+        }
+
+        testCallStatusText = TextView(this).apply {
+            textSize = 13f
+            setTextColor(Color.parseColor("#A7F3D0"))
+            setPadding(16, 14, 16, 14)
+            background = makeButtonBg("#1E2926", 18f)
+            visibility = View.GONE
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = 12 }
+        }
+
         mainCard.addView(autoAnswerSwitch)
         mainCard.addView(delayLabel)
         mainCard.addView(delaySeekBar)
@@ -329,6 +359,8 @@ class MainActivity : AppCompatActivity() {
         mainCard.addView(chipLabel)
         mainCard.addView(chipScroll)
         mainCard.addView(btnRow)
+        mainCard.addView(testCallButton)
+        mainCard.addView(testCallStatusText)
 
         val permCard = makeCard()
         permTitle = TextView(this).apply {
@@ -504,6 +536,47 @@ class MainActivity : AppCompatActivity() {
         requestAllNeededPermissions(openBatterySettings = false)
     }
 
+    private fun runInAppCallTest() {
+        testRunnable?.let { testHandler.removeCallbacks(it) }
+        testCallStatusText.visibility = View.VISIBLE
+
+        if (!autoAnswerSwitch.isChecked) {
+            testCallStatusText.text = if (isMarathi) {
+                "⚠️ ऑटो-आन्सर बंद आहे — कॉल नेहमीप्रमाणे वाजेल."
+            } else {
+                "⚠️ Auto-Answer is OFF — call will ring normally."
+            }
+            return
+        }
+
+        var remaining = delaySeekBar.progress
+        val step = object : Runnable {
+            override fun run() {
+                if (remaining > 0) {
+                    testCallStatusText.text = if (isMarathi) {
+                        "📞 टेस्ट कॉल (+91 98765 43210)\n⏱️ ${remaining} सेकंदात ऑटो-आन्सर होईल..."
+                    } else {
+                        "📞 Test Call (+91 98765 43210)\n⏱️ Auto-answering in ${remaining}s..."
+                    }
+                    remaining -= 1
+                    testHandler.postDelayed(this, 1000L)
+                } else {
+                    val msg = greetingInput.text.toString().trim().ifEmpty { "हॅलो, आजच्या संपूर्ण दिवसासाठी." }
+                    testCallStatusText.text = if (isMarathi) {
+                        "✅ टेस्ट कॉल उचलला गेला!\n🔊 ग्रीटिंग: \"$msg\""
+                    } else {
+                        "✅ Test Call Auto-Answered!\n🔊 Greeting: \"$msg\""
+                    }
+                    if (voiceSwitch.isChecked) {
+                        tts?.speak(msg, TextToSpeech.QUEUE_FLUSH, null, "test_call_greeting")
+                    }
+                }
+            }
+        }
+        testRunnable = step
+        testHandler.post(step)
+    }
+
     private fun applyLanguage() {
         if (isMarathi) {
             subtitleText.text = "अनोळखी कॉल्ससाठी स्मार्ट सुरक्षा"
@@ -516,6 +589,7 @@ class MainActivity : AppCompatActivity() {
             chipLabel.text = "तयार ग्रीटिंग्ज:"
             saveButton.text = "सेटिंग्ज सेव्ह करा"
             testVoiceButton.text = "आवाज तपासा"
+            testCallButton.text = "📞 अ‍ॅपमध्ये टेस्ट कॉल करून पहा"
             permTitle.text = "सेटअप चेकलिस्ट"
             fixPermBtn.text = "बाकी परवानग्या / बॅटरी सुरू करा"
             blockTitle.text = "स्पॅम / ब्लॉकलिस्ट (Auto-Reject)"
@@ -538,6 +612,7 @@ class MainActivity : AppCompatActivity() {
             chipLabel.text = "Quick Greetings:"
             saveButton.text = "Save Settings"
             testVoiceButton.text = "Test Voice"
+            testCallButton.text = "📞 Test Call Inside App"
             permTitle.text = "Setup Checklist"
             fixPermBtn.text = "Grant Missing Permissions / Battery"
             blockTitle.text = "Spam / Blocklist (Auto-Reject)"
@@ -689,6 +764,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        testRunnable?.let { testHandler.removeCallbacks(it) }
         tts?.stop()
         tts?.shutdown()
         super.onDestroy()
