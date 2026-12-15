@@ -3,15 +3,21 @@ package com.example.autoanswer
 import android.Manifest
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Color
+import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
 import android.speech.tts.TextToSpeech
+import android.view.Gravity
+import android.view.View
 import android.widget.Button
 import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -21,139 +27,273 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
 import org.json.JSONArray
 import java.util.Locale
 
 class MainActivity : AppCompatActivity() {
 
     private var tts: TextToSpeech? = null
-    private lateinit var historyText: TextView
+    private var isMarathi: Boolean = true
+    private var currentTab: Int = 0
+
+    private lateinit var subtitleText: TextView
+    private lateinit var langBtn: Button
+    private lateinit var statusHeroTitle: TextView
+    private lateinit var statusHeroStats: TextView
+    private lateinit var statusDot: View
+
+    private lateinit var autoAnswerSwitch: Switch
+    private lateinit var delayLabel: TextView
+    private lateinit var delaySeekBar: SeekBar
+    private lateinit var voiceSwitch: Switch
+    private lateinit var speakerSwitch: Switch
+    private lateinit var greetingInput: EditText
+    private lateinit var chipLabel: TextView
+    private lateinit var saveButton: Button
+    private lateinit var testVoiceButton: Button
+
+    private lateinit var permTitle: TextView
+    private lateinit var permStatusText: TextView
+    private lateinit var fixPermBtn: Button
+
+    private lateinit var blockTitle: TextView
+    private lateinit var blockInput: EditText
+    private lateinit var addBlockBtn: Button
+    private lateinit var clearBlockBtn: Button
     private lateinit var blocklistText: TextView
-    private lateinit var batteryBtn: Button
+
+    private lateinit var historyTitle: TextView
+    private lateinit var historyText: TextView
+    private lateinit var clearHistoryBtn: Button
+
+    private lateinit var homePage: ScrollView
+    private lateinit var blockPage: ScrollView
+    private lateinit var historyPage: ScrollView
+
+    private lateinit var tabHomeBtn: Button
+    private lateinit var tabBlockBtn: Button
+    private lateinit var tabHistoryBtn: Button
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
         val prefs = getSharedPreferences("auto_answer_prefs", Context.MODE_PRIVATE)
+        isMarathi = prefs.getString("lang", "mr") == "mr"
 
-        val scroll = ScrollView(this).apply {
+        val outerLayout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
             setBackgroundResource(R.drawable.bg_kesari_gradient)
-            isFillViewport = true
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.MATCH_PARENT
+            )
         }
 
-        val root = LinearLayout(this).apply {
+        val topSection = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(44, 56, 44, 56)
+            setPadding(40, 44, 40, 20)
         }
 
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            setPadding(0, 0, 0, 32)
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, 24)
         }
 
         val logoView = ImageView(this).apply {
             setImageResource(R.drawable.ic_app_logo)
-            layoutParams = LinearLayout.LayoutParams(112, 112).apply { marginEnd = 24 }
+            layoutParams = LinearLayout.LayoutParams(96, 96).apply { marginEnd = 20 }
         }
 
-        val titleCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val titleCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
         val titleText = TextView(this).apply {
             text = "AutoAnswerUnknown"
-            textSize = 21f
+            textSize = 19f
+            setTypeface(null, Typeface.BOLD)
             setTextColor(Color.parseColor("#FFF7ED"))
         }
-        val subtitleText = TextView(this).apply {
-            text = "Smart Auto-Answer, Speaker & Blocklist"
-            textSize = 13f
+        subtitleText = TextView(this).apply {
+            textSize = 12f
             setTextColor(Color.parseColor("#FED7AA"))
         }
         titleCol.addView(titleText)
         titleCol.addView(subtitleText)
+
+        fun makeButtonBg(hex: String, radius: Float = 22f): GradientDrawable {
+            return GradientDrawable().apply {
+                setColor(Color.parseColor(hex))
+                cornerRadius = radius
+            }
+        }
+
+        langBtn = Button(this).apply {
+            textSize = 12f
+            isAllCaps = false
+            setTextColor(Color.WHITE)
+            background = makeButtonBg("#4A2C1D", 32f)
+            setPadding(24, 10, 24, 10)
+            setOnClickListener {
+                isMarathi = !isMarathi
+                prefs.edit().putString("lang", if (isMarathi) "mr" else "en").apply()
+                applyLanguage()
+            }
+        }
+
         header.addView(logoView)
         header.addView(titleCol)
+        header.addView(langBtn)
 
-        fun makeCard(): LinearLayout {
+        fun makeCard(bgHex: String = "#CC261812", strokeHex: String = "#66FB923C"): LinearLayout {
             val bg = GradientDrawable().apply {
-                setColor(Color.parseColor("#CC261812"))
-                cornerRadius = 30f
-                setStroke(2, Color.parseColor("#66FB923C"))
+                setColor(Color.parseColor(bgHex))
+                cornerRadius = 28f
+                setStroke(2, Color.parseColor(strokeHex))
             }
             return LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 background = bg
-                setPadding(36, 36, 36, 36)
+                setPadding(32, 30, 32, 30)
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { bottomMargin = 24 }
+                ).apply { bottomMargin = 20 }
             }
         }
 
-        fun makeButtonBg(hex: String): GradientDrawable {
-            return GradientDrawable().apply {
-                setColor(Color.parseColor(hex))
-                cornerRadius = 22f
-            }
+        val heroCard = makeCard("#E62D1A12", "#99FB923C")
+        val heroRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        statusDot = View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(24, 24).apply { marginEnd = 16 }
+        }
+        statusHeroTitle = TextView(this).apply {
+            textSize = 16f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.parseColor("#FFF7ED"))
+        }
+        heroRow.addView(statusDot)
+        heroRow.addView(statusHeroTitle)
+
+        statusHeroStats = TextView(this).apply {
+            textSize = 13f
+            setTextColor(Color.parseColor("#FDBA74"))
+            setPadding(0, 10, 0, 0)
+        }
+        heroCard.addView(heroRow)
+        heroCard.addView(statusHeroStats)
+
+        topSection.addView(header)
+        topSection.addView(heroCard)
+
+        val contentFrame = FrameLayout(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                0,
+                1f
+            )
         }
 
-        // Card 1: Core Auto-Answer Settings
-        val settingsCard = makeCard()
-        val autoAnswerSwitch = Switch(this).apply {
-            text = "Auto-Answer Unknown Calls"
+        // --- TAB 1: HOME ---
+        homePage = ScrollView(this).apply { setPadding(40, 4, 40, 20) }
+        val homeCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+
+        val mainCard = makeCard()
+        autoAnswerSwitch = Switch(this).apply {
             setTextColor(Color.parseColor("#FFF7ED"))
             textSize = 16f
             isChecked = prefs.getBoolean("enabled", true)
+            setOnCheckedChangeListener { _, isChecked ->
+                prefs.edit().putBoolean("enabled", isChecked).apply()
+                updateHeroCard()
+            }
         }
 
         val delayValue = prefs.getInt("delay_seconds", 2).coerceIn(0, 10)
-        val delayLabel = TextView(this).apply {
-            text = "Answer Delay: ${delayValue}s"
+        delayLabel = TextView(this).apply {
             setTextColor(Color.parseColor("#FDBA74"))
             setPadding(0, 24, 0, 8)
         }
-        val delaySeekBar = SeekBar(this).apply {
+        delaySeekBar = SeekBar(this).apply {
             max = 10
             progress = delayValue
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-                    delayLabel.text = "Answer Delay: ${progress}s"
+                    delayLabel.text = if (isMarathi) "कॉल उचलण्यापूर्वी वेळ: ${progress} से." else "Answer Delay: ${progress}s"
                 }
                 override fun onStartTrackingTouch(seekBar: SeekBar?) {}
                 override fun onStopTrackingTouch(seekBar: SeekBar?) {}
             })
         }
 
-        val voiceSwitch = Switch(this).apply {
-            text = "Speak Voice Greeting"
+        voiceSwitch = Switch(this).apply {
             setTextColor(Color.parseColor("#FFF7ED"))
             textSize = 15f
             isChecked = prefs.getBoolean("voice_enabled", true)
-            setPadding(0, 24, 0, 12)
+            setPadding(0, 24, 0, 10)
         }
 
-        val speakerSwitch = Switch(this).apply {
-            text = "Turn On Speakerphone for Greeting"
+        speakerSwitch = Switch(this).apply {
             setTextColor(Color.parseColor("#FFF7ED"))
             textSize = 15f
             isChecked = prefs.getBoolean("speaker_enabled", true)
-            setPadding(0, 12, 0, 16)
+            setPadding(0, 10, 0, 14)
         }
 
-        val greetingInput = EditText(this).apply {
-            hint = "Enter voice greeting"
+        greetingInput = EditText(this).apply {
             setTextColor(Color.parseColor("#FFF7ED"))
             setHintTextColor(Color.parseColor("#9A8276"))
-            setText(prefs.getString("greeting_text", "Hello, who is calling please?"))
+            setText(prefs.getString("greeting_text", "हॅलो, आजच्या संपूर्ण दिवसासाठी."))
         }
 
-        val saveButton = Button(this).apply {
-            text = "Save Settings"
-            setTextColor(Color.WHITE)
-            background = makeButtonBg("#EA580C")
+        chipLabel = TextView(this).apply {
+            textSize = 12f
+            setTextColor(Color.parseColor("#FED7AA"))
+            setPadding(0, 12, 0, 8)
+        }
+        val chipScroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
+        val chipRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val quickGreetings = listOf(
+            "हॅलो, आजच्या संपूर्ण दिवसासाठी.",
+            "नमस्कार, कोण बोलत आहे?",
+            "Hello, who is calling please?",
+            "Busy right now, please send a message."
+        )
+        for (q in quickGreetings) {
+            val chip = Button(this).apply {
+                text = q
+                textSize = 12f
+                isAllCaps = false
+                setTextColor(Color.parseColor("#FFF7ED"))
+                background = makeButtonBg("#4A2C1D", 40f)
+                setPadding(28, 10, 28, 10)
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { marginEnd = 12 }
+                setOnClickListener { greetingInput.setText(q) }
+            }
+            chipRow.addView(chip)
+        }
+        chipScroll.addView(chipRow)
+
+        val btnRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = 20 }
+            ).apply { topMargin = 22 }
+        }
+        saveButton = Button(this).apply {
+            setTextColor(Color.WHITE)
+            isAllCaps = false
+            background = makeButtonBg("#EA580C")
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = 10 }
             setOnClickListener {
                 prefs.edit()
                     .putBoolean("enabled", autoAnswerSwitch.isChecked)
@@ -162,68 +302,87 @@ class MainActivity : AppCompatActivity() {
                     .putBoolean("speaker_enabled", speakerSwitch.isChecked)
                     .putString("greeting_text", greetingInput.text.toString().trim())
                     .apply()
-                Toast.makeText(this@MainActivity, "Settings saved!", Toast.LENGTH_SHORT).show()
+                updateHeroCard()
+                val toastMsg = if (isMarathi) "सेटिंग्ज सेव्ह झाल्या!" else "Settings saved!"
+                Toast.makeText(this@MainActivity, toastMsg, Toast.LENGTH_SHORT).show()
             }
         }
-
-        val testVoiceButton = Button(this).apply {
-            text = "Test Voice Greeting"
+        testVoiceButton = Button(this).apply {
             setTextColor(Color.WHITE)
+            isAllCaps = false
             background = makeButtonBg("#4A5E68")
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = 14 }
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = 10 }
             setOnClickListener {
-                val msg = greetingInput.text.toString().trim().ifEmpty { "Hello, who is calling please?" }
+                val msg = greetingInput.text.toString().trim().ifEmpty { "हॅलो, आजच्या संपूर्ण दिवसासाठी." }
                 tts?.speak(msg, TextToSpeech.QUEUE_FLUSH, null, "test_greeting")
             }
         }
+        btnRow.addView(saveButton)
+        btnRow.addView(testVoiceButton)
 
-        batteryBtn = Button(this).apply {
-            text = "Allow Background Run (Battery)"
+        mainCard.addView(autoAnswerSwitch)
+        mainCard.addView(delayLabel)
+        mainCard.addView(delaySeekBar)
+        mainCard.addView(voiceSwitch)
+        mainCard.addView(speakerSwitch)
+        mainCard.addView(greetingInput)
+        mainCard.addView(chipLabel)
+        mainCard.addView(chipScroll)
+        mainCard.addView(btnRow)
+
+        val permCard = makeCard()
+        permTitle = TextView(this).apply {
+            textSize = 15f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.parseColor("#FFF7ED"))
+            setPadding(0, 0, 0, 10)
+        }
+        permStatusText = TextView(this).apply {
+            textSize = 13f
+            setTextColor(Color.parseColor("#E7D5CC"))
+        }
+        fixPermBtn = Button(this).apply {
             setTextColor(Color.WHITE)
+            isAllCaps = false
             background = makeButtonBg("#6E888B")
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = 14 }
-            setOnClickListener {
-                requestBatteryExemption()
-            }
+            ).apply { topMargin = 16 }
+            setOnClickListener { requestAllNeededPermissions() }
         }
+        permCard.addView(permTitle)
+        permCard.addView(permStatusText)
+        permCard.addView(fixPermBtn)
 
-        settingsCard.addView(autoAnswerSwitch)
-        settingsCard.addView(delayLabel)
-        settingsCard.addView(delaySeekBar)
-        settingsCard.addView(voiceSwitch)
-        settingsCard.addView(speakerSwitch)
-        settingsCard.addView(greetingInput)
-        settingsCard.addView(saveButton)
-        settingsCard.addView(testVoiceButton)
-        settingsCard.addView(batteryBtn)
+        homeCol.addView(mainCard)
+        homeCol.addView(permCard)
+        homePage.addView(homeCol)
 
-        // Card 2: Spam / Blocklist
+        // --- TAB 2: BLOCKLIST ---
+        blockPage = ScrollView(this).apply {
+            setPadding(40, 4, 40, 20)
+            visibility = View.GONE
+        }
         val blockCard = makeCard()
-        val blockTitle = TextView(this).apply {
-            text = "Spam / Blocklist (Auto-Reject)"
-            textSize = 16f
+        blockTitle = TextView(this).apply {
+            textSize = 17f
+            setTypeface(null, Typeface.BOLD)
             setTextColor(Color.parseColor("#FFF7ED"))
             setPadding(0, 0, 0, 12)
         }
-        val blockInput = EditText(this).apply {
-            hint = "Enter number to block (e.g. +919876543210)"
+        blockInput = EditText(this).apply {
             setTextColor(Color.parseColor("#FFF7ED"))
             setHintTextColor(Color.parseColor("#9A8276"))
         }
-        val addBlockBtn = Button(this).apply {
-            text = "Block Number"
+        addBlockBtn = Button(this).apply {
             setTextColor(Color.WHITE)
+            isAllCaps = false
             background = makeButtonBg("#B91C1C")
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = 12 }
+            ).apply { topMargin = 14 }
             setOnClickListener {
                 val num = blockInput.text.toString().trim()
                 if (num.isNotEmpty()) {
@@ -232,12 +391,14 @@ class MainActivity : AppCompatActivity() {
                     prefs.edit().putStringSet("blocklist", current).apply()
                     blockInput.setText("")
                     refreshBlocklist()
+                    val msg = if (isMarathi) "नंबर ब्लॉक केला" else "Number blocked"
+                    Toast.makeText(this@MainActivity, msg, Toast.LENGTH_SHORT).show()
                 }
             }
         }
-        val clearBlockBtn = Button(this).apply {
-            text = "Clear Blocklist"
+        clearBlockBtn = Button(this).apply {
             setTextColor(Color.parseColor("#FED7AA"))
+            isAllCaps = false
             background = makeButtonBg("#3B241A")
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -249,51 +410,90 @@ class MainActivity : AppCompatActivity() {
             }
         }
         blocklistText = TextView(this).apply {
-            textSize = 13f
+            textSize = 14f
             setTextColor(Color.parseColor("#E7D5CC"))
-            setPadding(0, 14, 0, 0)
+            setPadding(0, 18, 0, 0)
         }
         blockCard.addView(blockTitle)
         blockCard.addView(blockInput)
         blockCard.addView(addBlockBtn)
         blockCard.addView(clearBlockBtn)
         blockCard.addView(blocklistText)
+        blockPage.addView(blockCard)
 
-        // Card 3: Call History
+        // --- TAB 3: HISTORY ---
+        historyPage = ScrollView(this).apply {
+            setPadding(40, 4, 40, 20)
+            visibility = View.GONE
+        }
         val historyCard = makeCard()
-        val historyTitle = TextView(this).apply {
-            text = "Recent Auto-Handled Calls"
-            textSize = 16f
+        historyTitle = TextView(this).apply {
+            textSize = 17f
+            setTypeface(null, Typeface.BOLD)
             setTextColor(Color.parseColor("#FFF7ED"))
-            setPadding(0, 0, 0, 12)
+            setPadding(0, 0, 0, 14)
         }
         historyText = TextView(this).apply {
-            textSize = 13f
+            textSize = 14f
             setTextColor(Color.parseColor("#E7D5CC"))
         }
-        val clearHistoryBtn = Button(this).apply {
-            text = "Clear History"
+        clearHistoryBtn = Button(this).apply {
             setTextColor(Color.parseColor("#FED7AA"))
+            isAllCaps = false
             background = makeButtonBg("#3B241A")
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = 14 }
+            ).apply { topMargin = 18 }
             setOnClickListener {
                 prefs.edit().remove("call_history").apply()
                 refreshHistory()
+                updateHeroCard()
             }
         }
         historyCard.addView(historyTitle)
         historyCard.addView(historyText)
         historyCard.addView(clearHistoryBtn)
+        historyPage.addView(historyCard)
 
-        root.addView(header)
-        root.addView(settingsCard)
-        root.addView(blockCard)
-        root.addView(historyCard)
-        scroll.addView(root)
-        setContentView(scroll)
+        contentFrame.addView(homePage)
+        contentFrame.addView(blockPage)
+        contentFrame.addView(historyPage)
+
+        val bottomBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setBackgroundColor(Color.parseColor("#180F0B"))
+            setPadding(24, 16, 24, 24)
+        }
+
+        fun makeTab(tabIndex: Int): Button {
+            return Button(this).apply {
+                isAllCaps = false
+                textSize = 14f
+                setTextColor(Color.WHITE)
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginStart = 8
+                    marginEnd = 8
+                }
+                setOnClickListener { selectTab(tabIndex) }
+            }
+        }
+
+        tabHomeBtn = makeTab(0)
+        tabBlockBtn = makeTab(1)
+        tabHistoryBtn = makeTab(2)
+
+        bottomBar.addView(tabHomeBtn)
+        bottomBar.addView(tabBlockBtn)
+        bottomBar.addView(tabHistoryBtn)
+
+        outerLayout.addView(topSection)
+        outerLayout.addView(contentFrame)
+        outerLayout.addView(bottomBar)
+        setContentView(outerLayout)
+
+        selectTab(0)
+        applyLanguage()
 
         tts = TextToSpeech(this) { status ->
             if (status == TextToSpeech.SUCCESS) {
@@ -301,6 +501,147 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        requestAllNeededPermissions(openBatterySettings = false)
+    }
+
+    private fun applyLanguage() {
+        if (isMarathi) {
+            subtitleText.text = "अनोळखी कॉल्ससाठी स्मार्ट सुरक्षा"
+            langBtn.text = "English"
+            autoAnswerSwitch.text = "अनोळखी कॉल्स ऑटो-आन्सर करा"
+            delayLabel.text = "कॉल उचलण्यापूर्वी वेळ: ${delaySeekBar.progress} से."
+            voiceSwitch.text = "कॉल उचलल्यावर ग्रीटिंग बोला"
+            speakerSwitch.text = "ग्रीटिंगसाठी स्पीकरफोन चालू करा"
+            greetingInput.hint = "ग्रीटिंग मेसेज लिहा"
+            chipLabel.text = "तयार ग्रीटिंग्ज:"
+            saveButton.text = "सेटिंग्ज सेव्ह करा"
+            testVoiceButton.text = "आवाज तपासा"
+            permTitle.text = "सेटअप चेकलिस्ट"
+            fixPermBtn.text = "बाकी परवानग्या / बॅटरी सुरू करा"
+            blockTitle.text = "स्पॅम / ब्लॉकलिस्ट (Auto-Reject)"
+            blockInput.hint = "ब्लॉक नंबर टाका (उदा. +919876543210)"
+            addBlockBtn.text = "नंबर ब्लॉक करा"
+            clearBlockBtn.text = "ब्लॉकलिस्ट साफ करा"
+            historyTitle.text = "अलिकडील ऑटो-हँडल्ड कॉल्स"
+            clearHistoryBtn.text = "हिस्ट्री साफ करा"
+            tabHomeBtn.text = "मुख्य"
+            tabBlockBtn.text = "ब्लॉकलिस्ट"
+            tabHistoryBtn.text = "हिस्ट्री"
+        } else {
+            subtitleText.text = "Smart Call Protection"
+            langBtn.text = "मराठी"
+            autoAnswerSwitch.text = "Auto-Answer Unknown Calls"
+            delayLabel.text = "Answer Delay: ${delaySeekBar.progress}s"
+            voiceSwitch.text = "Speak Voice Greeting"
+            speakerSwitch.text = "Turn On Speakerphone for Greeting"
+            greetingInput.hint = "Enter voice greeting"
+            chipLabel.text = "Quick Greetings:"
+            saveButton.text = "Save Settings"
+            testVoiceButton.text = "Test Voice"
+            permTitle.text = "Setup Checklist"
+            fixPermBtn.text = "Grant Missing Permissions / Battery"
+            blockTitle.text = "Spam / Blocklist (Auto-Reject)"
+            blockInput.hint = "Enter number to block (e.g. +919876543210)"
+            addBlockBtn.text = "Block Number"
+            clearBlockBtn.text = "Clear Blocklist"
+            historyTitle.text = "Recent Auto-Handled Calls"
+            clearHistoryBtn.text = "Clear History"
+            tabHomeBtn.text = "Home"
+            tabBlockBtn.text = "Blocklist"
+            tabHistoryBtn.text = "History"
+        }
+        updateHeroCard()
+        updatePermissionChecklist()
+        refreshBlocklist()
+        refreshHistory()
+    }
+
+    private fun selectTab(index: Int) {
+        currentTab = index
+        homePage.visibility = if (index == 0) View.VISIBLE else View.GONE
+        blockPage.visibility = if (index == 1) View.VISIBLE else View.GONE
+        historyPage.visibility = if (index == 2) View.VISIBLE else View.GONE
+
+        val activeBg = GradientDrawable().apply {
+            setColor(Color.parseColor("#EA580C"))
+            cornerRadius = 20f
+        }
+        val inactiveBg = GradientDrawable().apply {
+            setColor(Color.parseColor("#2B1B14"))
+            cornerRadius = 20f
+        }
+
+        tabHomeBtn.background = if (index == 0) activeBg else inactiveBg
+        tabBlockBtn.background = if (index == 1) activeBg else inactiveBg
+        tabHistoryBtn.background = if (index == 2) activeBg else inactiveBg
+    }
+
+    override fun onResume() {
+        super.onResume()
+        updateHeroCard()
+        updatePermissionChecklist()
+        refreshBlocklist()
+        refreshHistory()
+    }
+
+    private fun updateHeroCard() {
+        val prefs = getSharedPreferences("auto_answer_prefs", Context.MODE_PRIVATE)
+        val enabled = prefs.getBoolean("enabled", true)
+
+        val dotBg = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(Color.parseColor(if (enabled) "#10B981" else "#F59E0B"))
+        }
+        statusDot.background = dotBg
+        statusHeroTitle.text = if (isMarathi) {
+            if (enabled) "संरक्षण: सुरू (ACTIVE)" else "संरक्षण: थांबलेले (PAUSED)"
+        } else {
+            if (enabled) "Protection: ACTIVE" else "Protection: PAUSED"
+        }
+
+        val raw = prefs.getString("call_history", "[]") ?: "[]"
+        val arr = try { JSONArray(raw) } catch (_: Exception) { JSONArray() }
+        var answered = 0
+        var blocked = 0
+        for (i in 0 until arr.length()) {
+            val action = arr.getJSONObject(i).optString("action")
+            if (action.contains("Blocked")) blocked++ else answered++
+        }
+        statusHeroStats.text = if (isMarathi) {
+            "ऑटो-आन्सर: $answered   •   ब्लॉक: $blocked"
+        } else {
+            "Auto-Answered: $answered   •   Blocked: $blocked"
+        }
+    }
+
+    private fun updatePermissionChecklist() {
+        fun hasPerm(p: String): Boolean {
+            return ContextCompat.checkSelfPermission(this, p) == PackageManager.PERMISSION_GRANTED
+        }
+        val phoneOk = hasPerm(Manifest.permission.READ_PHONE_STATE) && hasPerm(Manifest.permission.ANSWER_PHONE_CALLS)
+        val logOk = hasPerm(Manifest.permission.READ_CALL_LOG)
+        val contactsOk = hasPerm(Manifest.permission.READ_CONTACTS)
+        val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+        val batteryOk = pm.isIgnoringBatteryOptimizations(packageName)
+
+        permStatusText.text = if (isMarathi) {
+            listOf(
+                "${if (phoneOk) "✅" else "⚠️"} फोन आणि ऑटो-आन्सर",
+                "${if (logOk) "✅" else "⚠️"} कॉल लॉग (कॉलर आयडी)",
+                "${if (contactsOk) "✅" else "⚠️"} कॉन्टॅक्ट्स (सेव्ह केलेले नंबर्स)",
+                "${if (batteryOk) "✅" else "⚠️"} बॅकग्राउंड बॅटरी परवानगी"
+            ).joinToString("\n")
+        } else {
+            listOf(
+                "${if (phoneOk) "✅" else "⚠️"} Phone & Auto-Answer",
+                "${if (logOk) "✅" else "⚠️"} Call Log (Caller ID)",
+                "${if (contactsOk) "✅" else "⚠️"} Contacts (Known Filter)",
+                "${if (batteryOk) "✅" else "⚠️"} Background Battery Run"
+            ).joinToString("\n")
+        }
+    }
+
+    private fun requestAllNeededPermissions(openBatterySettings: Boolean = true) {
         val permissions = arrayOf(
             Manifest.permission.READ_PHONE_STATE,
             Manifest.permission.READ_CALL_LOG,
@@ -308,30 +649,15 @@ class MainActivity : AppCompatActivity() {
             Manifest.permission.READ_CONTACTS
         )
         ActivityCompat.requestPermissions(this, permissions, 100)
-    }
 
-    override fun onResume() {
-        super.onResume()
-        refreshBlocklist()
-        refreshHistory()
-        updateBatteryButton()
-    }
-
-    private fun updateBatteryButton() {
-        val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
-        val ignoring = pm.isIgnoringBatteryOptimizations(packageName)
-        batteryBtn.text = if (ignoring) "Background Run: Allowed" else "Allow Background Run (Battery)"
-    }
-
-    private fun requestBatteryExemption() {
-        val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
-        if (!pm.isIgnoringBatteryOptimizations(packageName)) {
-            val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
-                data = Uri.parse("package:$packageName")
+        if (openBatterySettings) {
+            val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+            if (!pm.isIgnoringBatteryOptimizations(packageName)) {
+                val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                    data = Uri.parse("package:$packageName")
+                }
+                startActivity(intent)
             }
-            startActivity(intent)
-        } else {
-            Toast.makeText(this, "Background run is already allowed!", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -339,9 +665,10 @@ class MainActivity : AppCompatActivity() {
         val prefs = getSharedPreferences("auto_answer_prefs", Context.MODE_PRIVATE)
         val list = prefs.getStringSet("blocklist", emptySet()) ?: emptySet()
         blocklistText.text = if (list.isEmpty()) {
-            "No blocked numbers."
+            if (isMarathi) "अजून कोणतेही नंबर ब्लॉक केलेले नाहीत." else "No blocked numbers yet."
         } else {
-            "Blocked:\n" + list.joinToString("\n") { "• $it" }
+            val heading = if (isMarathi) "ब्लॉक केलेले नंबर्स:\n" else "Blocked Numbers:\n"
+            heading + list.joinToString("\n") { "• $it" }
         }
     }
 
@@ -350,7 +677,7 @@ class MainActivity : AppCompatActivity() {
         val raw = prefs.getString("call_history", "[]") ?: "[]"
         val arr = try { JSONArray(raw) } catch (_: Exception) { JSONArray() }
         if (arr.length() == 0) {
-            historyText.text = "No auto-handled calls yet."
+            historyText.text = if (isMarathi) "अजून कोणतेही कॉल्स रेकॉर्ड झालेले नाहीत." else "No auto-handled calls yet."
             return
         }
         val lines = mutableListOf<String>()
