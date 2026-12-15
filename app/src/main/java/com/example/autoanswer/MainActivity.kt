@@ -11,6 +11,7 @@ import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.media.MediaPlayer
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
@@ -35,11 +36,14 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import org.json.JSONArray
+import java.io.File
 import java.util.Locale
 
 class MainActivity : AppCompatActivity() {
 
     private var tts: TextToSpeech? = null
+    private var mediaPlayer: MediaPlayer? = null
+    private var currentlyPlayingPath: String? = null
     private val testHandler = Handler(Looper.getMainLooper())
     private var testRunnable: Runnable? = null
     private var pulseAnimator: ObjectAnimator? = null
@@ -59,6 +63,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var delaySeekBar: SeekBar
     private lateinit var voiceSwitch: Switch
     private lateinit var speakerSwitch: Switch
+    private lateinit var recordCallsSwitch: Switch
     private lateinit var greetingInput: EditText
     private lateinit var chipLabel: TextView
     private lateinit var saveButton: Button
@@ -85,6 +90,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var historyTitle: TextView
     private lateinit var historyText: TextView
     private lateinit var clearHistoryBtn: Button
+    private lateinit var recordingsTitle: TextView
+    private lateinit var recordingsContainer: LinearLayout
 
     private lateinit var homePage: ScrollView
     private lateinit var blockPage: ScrollView
@@ -276,7 +283,18 @@ class MainActivity : AppCompatActivity() {
             textSize = 15f
             isChecked = prefs.getBoolean("speaker_enabled", true)
             styleSwitch(this)
+            setPadding(0, 10, 0, 10)
+        }
+
+        recordCallsSwitch = Switch(this).apply {
+            setTextColor(Color.parseColor("#FFF7ED"))
+            textSize = 15f
+            isChecked = prefs.getBoolean("record_calls_enabled", false)
+            styleSwitch(this)
             setPadding(0, 10, 0, 14)
+            setOnCheckedChangeListener { _, isChecked ->
+                prefs.edit().putBoolean("record_calls_enabled", isChecked).apply()
+            }
         }
 
         greetingInput = EditText(this).apply {
@@ -334,6 +352,7 @@ class MainActivity : AppCompatActivity() {
                     .putInt("delay_seconds", delaySeekBar.progress)
                     .putBoolean("voice_enabled", voiceSwitch.isChecked)
                     .putBoolean("speaker_enabled", speakerSwitch.isChecked)
+                    .putBoolean("record_calls_enabled", recordCallsSwitch.isChecked)
                     .putString("greeting_text", greetingInput.text.toString().trim())
                     .putBoolean("schedule_enabled", scheduleSwitch.isChecked)
                     .putInt("schedule_start_hour", scheduleStartHour)
@@ -385,6 +404,7 @@ class MainActivity : AppCompatActivity() {
         mainCard.addView(delaySeekBar)
         mainCard.addView(voiceSwitch)
         mainCard.addView(speakerSwitch)
+        mainCard.addView(recordCallsSwitch)
         mainCard.addView(greetingInput)
         mainCard.addView(chipLabel)
         mainCard.addView(chipScroll)
@@ -591,6 +611,7 @@ class MainActivity : AppCompatActivity() {
             setPadding(40, 4, 40, 20)
             visibility = View.GONE
         }
+        val historyCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val historyCard = makeCard()
         historyTitle = TextView(this).apply {
             textSize = 17f
@@ -619,7 +640,23 @@ class MainActivity : AppCompatActivity() {
         historyCard.addView(historyTitle)
         historyCard.addView(historyText)
         historyCard.addView(clearHistoryBtn)
-        historyPage.addView(historyCard)
+
+        val recordingsCard = makeCard()
+        recordingsTitle = TextView(this).apply {
+            textSize = 17f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.parseColor("#FFF7ED"))
+            setPadding(0, 0, 0, 14)
+        }
+        recordingsContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        recordingsCard.addView(recordingsTitle)
+        recordingsCard.addView(recordingsContainer)
+
+        historyCol.addView(historyCard)
+        historyCol.addView(recordingsCard)
+        historyPage.addView(historyCol)
 
         contentFrame.addView(homePage)
         contentFrame.addView(blockPage)
@@ -718,6 +755,7 @@ class MainActivity : AppCompatActivity() {
             delayLabel.text = "कॉल उचलण्यापूर्वी वेळ: ${delaySeekBar.progress} से."
             voiceSwitch.text = "कॉल उचलल्यावर ग्रीटिंग बोला"
             speakerSwitch.text = "ग्रीटिंगसाठी स्पीकरफोन चालू करा"
+            recordCallsSwitch.text = "कॉल रेकॉर्डिंग (स्पीकर + माइक)"
             greetingInput.hint = "ग्रीटिंग मेसेज लिहा"
             chipLabel.text = "तयार ग्रीटिंग्ज:"
             saveButton.text = "सेटिंग्ज सेव्ह करा"
@@ -734,6 +772,7 @@ class MainActivity : AppCompatActivity() {
             clearBlockBtn.text = "ब्लॉकलिस्ट साफ करा"
             historyTitle.text = "अलिकडील ऑटो-हँडल्ड कॉल्स"
             clearHistoryBtn.text = "हिस्ट्री साफ करा"
+            recordingsTitle.text = "कॉल रेकॉर्डिंग्ज (.m4a)"
             tabHomeBtn.text = "मुख्य"
             tabBlockBtn.text = "ब्लॉकलिस्ट"
             tabHistoryBtn.text = "हिस्ट्री"
@@ -744,6 +783,7 @@ class MainActivity : AppCompatActivity() {
             delayLabel.text = "Answer Delay: ${delaySeekBar.progress}s"
             voiceSwitch.text = "Speak Voice Greeting"
             speakerSwitch.text = "Turn On Speakerphone for Greeting"
+            recordCallsSwitch.text = "Call Recording (Speaker + Mic)"
             greetingInput.hint = "Enter voice greeting"
             chipLabel.text = "Quick Greetings:"
             saveButton.text = "Save Settings"
@@ -760,6 +800,7 @@ class MainActivity : AppCompatActivity() {
             clearBlockBtn.text = "Clear Blocklist"
             historyTitle.text = "Recent Auto-Handled Calls"
             clearHistoryBtn.text = "Clear History"
+            recordingsTitle.text = "Call Recordings (.m4a)"
             tabHomeBtn.text = "Home"
             tabBlockBtn.text = "Blocklist"
             tabHistoryBtn.text = "History"
@@ -768,6 +809,7 @@ class MainActivity : AppCompatActivity() {
         updatePermissionChecklist()
         refreshBlocklist()
         refreshHistory()
+        refreshRecordings()
     }
 
     private fun selectTab(index: Int) {
@@ -788,6 +830,10 @@ class MainActivity : AppCompatActivity() {
         tabHomeBtn.background = if (index == 0) activeBg else inactiveBg
         tabBlockBtn.background = if (index == 1) activeBg else inactiveBg
         tabHistoryBtn.background = if (index == 2) activeBg else inactiveBg
+
+        if (index == 2) {
+            refreshRecordings()
+        }
     }
 
     override fun onResume() {
@@ -796,6 +842,7 @@ class MainActivity : AppCompatActivity() {
         updatePermissionChecklist()
         refreshBlocklist()
         refreshHistory()
+        refreshRecordings()
     }
 
     private fun updateHeroCard() {
@@ -855,6 +902,7 @@ class MainActivity : AppCompatActivity() {
         val phoneOk = hasPerm(Manifest.permission.READ_PHONE_STATE) && hasPerm(Manifest.permission.ANSWER_PHONE_CALLS)
         val logOk = hasPerm(Manifest.permission.READ_CALL_LOG)
         val contactsOk = hasPerm(Manifest.permission.READ_CONTACTS)
+        val audioOk = hasPerm(Manifest.permission.RECORD_AUDIO)
         val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
         val batteryOk = pm.isIgnoringBatteryOptimizations(packageName)
 
@@ -863,6 +911,7 @@ class MainActivity : AppCompatActivity() {
                 "${if (phoneOk) "✅" else "⚠️"} फोन आणि ऑटो-आन्सर",
                 "${if (logOk) "✅" else "⚠️"} कॉल लॉग (कॉलर आयडी)",
                 "${if (contactsOk) "✅" else "⚠️"} कॉन्टॅक्ट्स (सेव्ह केलेले नंबर्स)",
+                "${if (audioOk) "✅" else "⚠️"} मायक्रोफोन (कॉल रेकॉर्डिंग)",
                 "${if (batteryOk) "✅" else "⚠️"} बॅकग्राउंड बॅटरी परवानगी"
             ).joinToString("\n")
         } else {
@@ -870,6 +919,7 @@ class MainActivity : AppCompatActivity() {
                 "${if (phoneOk) "✅" else "⚠️"} Phone & Auto-Answer",
                 "${if (logOk) "✅" else "⚠️"} Call Log (Caller ID)",
                 "${if (contactsOk) "✅" else "⚠️"} Contacts (Known Filter)",
+                "${if (audioOk) "✅" else "⚠️"} Microphone (Call Recording)",
                 "${if (batteryOk) "✅" else "⚠️"} Background Battery Run"
             ).joinToString("\n")
         }
@@ -880,7 +930,8 @@ class MainActivity : AppCompatActivity() {
             Manifest.permission.READ_PHONE_STATE,
             Manifest.permission.READ_CALL_LOG,
             Manifest.permission.ANSWER_PHONE_CALLS,
-            Manifest.permission.READ_CONTACTS
+            Manifest.permission.READ_CONTACTS,
+            Manifest.permission.RECORD_AUDIO
         )
         ActivityCompat.requestPermissions(this, permissions, 100)
 
@@ -922,9 +973,135 @@ class MainActivity : AppCompatActivity() {
         historyText.text = lines.joinToString("\n")
     }
 
+    private fun stopAudioPlayback() {
+        try {
+            mediaPlayer?.stop()
+        } catch (_: Exception) {
+        }
+        try {
+            mediaPlayer?.release()
+        } catch (_: Exception) {
+        }
+        mediaPlayer = null
+        currentlyPlayingPath = null
+    }
+
+    private fun refreshRecordings() {
+        recordingsContainer.removeAllViews()
+        val dir = File(filesDir, "recordings")
+        val files = dir.listFiles { file ->
+            file.isFile && file.name.endsWith(".m4a", ignoreCase = true)
+        }?.sortedByDescending { it.lastModified() } ?: emptyList()
+
+        if (files.isEmpty()) {
+            val emptyView = TextView(this).apply {
+                textSize = 14f
+                setTextColor(Color.parseColor("#E7D5CC"))
+                text = if (isMarathi) "अजून कोणतीही कॉल रेकॉर्डिंग नाही." else "No call recordings yet."
+            }
+            recordingsContainer.addView(emptyView)
+            return
+        }
+
+        for (file in files) {
+            val rowBg = GradientDrawable().apply {
+                setColor(Color.parseColor("#3B241A"))
+                cornerRadius = 18f
+            }
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = rowBg
+                setPadding(20, 16, 20, 16)
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = 12 }
+            }
+
+            val sizeKb = maxOf(1L, file.length() / 1024L)
+            val nameView = TextView(this).apply {
+                text = "${file.name}\n(${sizeKb} KB)"
+                textSize = 13f
+                setTextColor(Color.parseColor("#FFF7ED"))
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            }
+
+            val isThisPlaying = currentlyPlayingPath == file.absolutePath
+            val playBtnBg = GradientDrawable().apply {
+                setColor(Color.parseColor(if (isThisPlaying) "#D97706" else "#0F766E"))
+                cornerRadius = 16f
+            }
+            val playBtn = Button(this).apply {
+                text = if (isThisPlaying) "Stop" else "Play"
+                textSize = 12f
+                isAllCaps = false
+                setTextColor(Color.WHITE)
+                background = playBtnBg
+                setPadding(22, 8, 22, 8)
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { marginEnd = 10 }
+                setOnClickListener {
+                    if (currentlyPlayingPath == file.absolutePath) {
+                        stopAudioPlayback()
+                        refreshRecordings()
+                    } else {
+                        stopAudioPlayback()
+                        try {
+                            val player = MediaPlayer().apply {
+                                setDataSource(file.absolutePath)
+                                prepare()
+                                start()
+                                setOnCompletionListener {
+                                    stopAudioPlayback()
+                                    refreshRecordings()
+                                }
+                            }
+                            mediaPlayer = player
+                            currentlyPlayingPath = file.absolutePath
+                            refreshRecordings()
+                        } catch (_: Exception) {
+                            stopAudioPlayback()
+                            val err = if (isMarathi) "रेकॉर्डिंग प्ले करता आली नाही" else "Unable to play recording"
+                            Toast.makeText(this@MainActivity, err, Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+            }
+
+            val delBtnBg = GradientDrawable().apply {
+                setColor(Color.parseColor("#B91C1C"))
+                cornerRadius = 16f
+            }
+            val delBtn = Button(this).apply {
+                text = "Delete"
+                textSize = 12f
+                isAllCaps = false
+                setTextColor(Color.WHITE)
+                background = delBtnBg
+                setPadding(22, 8, 22, 8)
+                setOnClickListener {
+                    if (currentlyPlayingPath == file.absolutePath) {
+                        stopAudioPlayback()
+                    }
+                    file.delete()
+                    refreshRecordings()
+                }
+            }
+
+            row.addView(nameView)
+            row.addView(playBtn)
+            row.addView(delBtn)
+            recordingsContainer.addView(row)
+        }
+    }
+
     override fun onDestroy() {
         pulseAnimator?.cancel()
         testRunnable?.let { testHandler.removeCallbacks(it) }
+        stopAudioPlayback()
         tts?.stop()
         tts?.shutdown()
         super.onDestroy()
