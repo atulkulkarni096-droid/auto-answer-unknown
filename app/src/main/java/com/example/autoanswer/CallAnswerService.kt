@@ -23,6 +23,7 @@ import androidx.core.app.NotificationCompat
 import org.json.JSONArray
 import org.json.JSONObject
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
@@ -85,6 +86,22 @@ class CallAnswerService : Service() {
         if (!enabled) {
             stopSelf()
             return
+        }
+
+        val scheduleEnabled = prefs.getBoolean("schedule_enabled", false)
+        if (scheduleEnabled) {
+            val startHour = prefs.getInt("schedule_start_hour", 22).coerceIn(0, 23)
+            val endHour = prefs.getInt("schedule_end_hour", 7).coerceIn(0, 23)
+            val currentHour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+            val isWithinSchedule = when {
+                startHour == endHour -> true
+                startHour < endHour -> currentHour in startHour until endHour
+                else -> currentHour >= startHour || currentHour < endHour
+            }
+            if (!isWithinSchedule) {
+                stopSelf()
+                return
+            }
         }
 
         val answerIfUnknownId = prefs.getBoolean("answer_hidden_id", true)
