@@ -9,6 +9,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.database.Cursor
 import android.media.AudioManager
+import android.media.MediaRecorder
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
@@ -22,6 +23,7 @@ import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationCompat
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -32,6 +34,8 @@ class CallAnswerService : Service() {
     private val handler = Handler(Looper.getMainLooper())
     private var tts: TextToSpeech? = null
     private var pendingRunnable: Runnable? = null
+    private var mediaRecorder: MediaRecorder? = null
+    private var isRecording: Boolean = false
 
     companion object {
         const val ACTION_HANDLE_CALL = "com.example.autoanswer.HANDLE_CALL"
@@ -54,6 +58,7 @@ class CallAnswerService : Service() {
         if (intent?.action == ACTION_CANCEL_CALL) {
             pendingRunnable?.let { handler.removeCallbacks(it) }
             pendingRunnable = null
+            stopRecordingSafely()
             stopSelf()
             return START_NOT_STICKY
         }
@@ -146,9 +151,11 @@ class CallAnswerService : Service() {
                     if (speakerEnabled) {
                         enableSpeakerphone()
                     }
-                    speakAndStop(greetingText)
+                    speakAndMaybeRecord(greetingText)
                     return@Runnable
                 }
+                startRecordingIfEnabled()
+                return@Runnable
             }
             stopSelf()
         }
@@ -160,6 +167,13 @@ class CallAnswerService : Service() {
         return ActivityCompat.checkSelfPermission(
             this,
             Manifest.permission.ANSWER_PHONE_CALLS
+        ) == PackageManager.PERMISSION_GRANTED
+    }
+
+    private fun hasRecordPermission(): Boolean {
+        return ActivityCompat.checkSelfPermission(
+            this,
+            Manifest.permission.RECORD_AUDIO
         ) == PackageManager.PERMISSION_GRANTED
     }
 
@@ -206,28 +220,110 @@ class CallAnswerService : Service() {
         }
     }
 
-    private fun speakAndStop(message: String) {
+    private fun speakAndMaybeRecord(message: String) {
         tts = TextToSpeech(applicationContext) { status ->
             if (status == TextToSpeech.SUCCESS) {
                 tts?.language = Locale.getDefault()
                 tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                     override fun onStart(utteranceId: String?) {}
                     override fun onDone(utteranceId: String?) {
-                        handler.post { stopSelf() }
+                        handler.post { startRecordingIfEnabled() }
                     }
                     @Deprecated("Deprecated in Java")
                     override fun onError(utteranceId: String?) {
-                        handler.post { stopSelf() }
+                        handler.post { startRecordingIfEnabled() }
                     }
                 })
                 handler.postDelayed({
                     tts?.speak(message, TextToSpeech.QUEUE_FLUSH, null, "auto_answer_greeting")
                 }, 1400L)
             } else {
-                stopSelf()
+                startRecordingIfEnabled()
             }
         }
-        handler.postDelayed({ stopSelf() }, 12000L)
+        handler.postDelayed({ startRecordingIfEnabled() }, 12000L)
+    }
+
+    private fun startRecordingIfEnabled() {
+        if (isRecording) return
+        val prefs = getSharedPreferences("auto_answer_prefs", Context.MODE_PRIVATE)
+        val recordCallsEnabled = prefs.getBoolean("record_calls_enabled", false)
+        if (!recordCallsEnabled || !hasRecordPermission()) {
+            stopSelf()
+            return
+        }
+
+        val speakerEnabled = prefs.getBoolean("speaker_enabled", true)
+        if (speakerEnabled) {
+            enableSpeakerphone()
+        }
+
+        val recordingsDir = File(filesDir, "recordings")
+        try {
+            if (!recordingsDir.exists()) {
+                recordingsDir.mkdirs()
+            }
+        } catch (_: Exception) {
+            stopSelf()
+            return
+        }
+
+        val outFile = File(recordingsDir, "rec_${System.currentTimeMillis()}.m4a")
+        val sources = listOf(
+            MediaRecorder.AudioSource.VOICE_RECOGNITION,
+            MediaRecorder.AudioSource.MIC
+        )
+
+        for (source in sources) {
+            var recorder: MediaRecorder? = null
+            try {
+                recorder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    MediaRecorder(this)
+                } else {
+                    @Suppress("DEPRECATION")
+                    MediaRecorder()
+                }
+                recorder.setAudioSource(source)
+                recorder.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+                recorder.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+                recorder.setOutputFile(outFile.absolutePath)
+                recorder.prepare()
+                recorder.start()
+                mediaRecorder = recorder
+                isRecording = true
+                return
+            } catch (_: Exception) {
+                try {
+                    recorder?.reset()
+                } catch (_: Exception) {
+                }
+                try {
+                    recorder?.release()
+                } catch (_: Exception) {
+                }
+            }
+        }
+        stopSelf()
+    }
+
+    private fun stopRecordingSafely() {
+        try {
+            if (isRecording) {
+                mediaRecorder?.stop()
+            }
+        } catch (_: Exception) {
+        } finally {
+            try {
+                mediaRecorder?.reset()
+            } catch (_: Exception) {
+            }
+            try {
+                mediaRecorder?.release()
+            } catch (_: Exception) {
+            }
+            mediaRecorder = null
+            isRecording = false
+        }
     }
 
     private fun appendHistory(number: String, action: String) {
@@ -262,6 +358,7 @@ class CallAnswerService : Service() {
 
     override fun onDestroy() {
         pendingRunnable?.let { handler.removeCallbacks(it) }
+        stopRecordingSafely()
         tts?.stop()
         tts?.shutdown()
         super.onDestroy()
