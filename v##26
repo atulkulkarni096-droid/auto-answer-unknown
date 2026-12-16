@@ -1,0 +1,273 @@
+package com.example.unknowncallguard
+
+import android.Manifest
+import android.app.role.RoleManager
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent {
+            MaterialTheme {
+                Surface(modifier = Modifier.fillMaxSize()) {
+                    UnknownCallGuardScreen()
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun UnknownCallGuardScreen() {
+    val context = LocalContext.current
+    val prefs = remember { CallGuardPrefs(context) }
+
+    var isEnabled by remember { mutableStateOf(prefs.isEnabled) }
+    var sendSms by remember { mutableStateOf(prefs.sendAutoSms) }
+    var screenMode by remember { mutableStateOf(prefs.screenMode) }
+    var replyText by remember { mutableStateOf(prefs.autoReplyMessage) }
+    var logs by remember { mutableStateOf(prefs.getLogs()) }
+    var statusBanner by remember { mutableStateOf<String?>(null) }
+
+    val roleLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) {
+        statusBanner = if (hasCallScreeningRole(context)) {
+            "Call Screening भूमिका सक्रिय झाली आहे."
+        } else {
+            "कृपया Settings मधून Call Screening ॲप निवडा."
+        }
+    }
+
+    val permissionsLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants ->
+        val allGranted = grants.values.all { it }
+        statusBanner = if (allGranted) {
+            "आवश्यक परवानग्या मिळाल्या."
+        } else {
+            "काही परवानग्या नाकारल्या गेल्या आहेत; कॉन्टॅक्ट्स/SMS पर्यायांवर परिणाम होऊ शकतो."
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Text(
+            text = "Unknown Call Guard",
+            style = MaterialTheme.typography.headlineSmall,
+            fontWeight = FontWeight.Bold
+        )
+
+        statusBanner?.let { msg ->
+            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
+                Text(
+                    text = msg,
+                    modifier = Modifier.padding(12.dp),
+                    style = MaterialTheme.colorScheme.bodyMedium
+                )
+            }
+        }
+
+        // परवानगी आणि Call Screening Role बटणे
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Button(
+                onClick = {
+                    val needed = arrayOf(
+                        Manifest.permission.READ_CONTACTS,
+                        Manifest.permission.READ_PHONE_STATE,
+                        Manifest.permission.SEND_SMS
+                    ).filter {
+                        ContextCompat.checkSelfPermission(context, it) != PackageManager.PERMISSION_GRANTED
+                    }.toTypedArray()
+
+                    if (needed.isEmpty()) {
+                        statusBanner = "सर्व परवानग्या आधीच मंजूर आहेत."
+                    } else {
+                        permissionsLauncher.launch(needed)
+                    }
+                },
+                modifier = Modifier.weight(1f)
+            ) {
+                Text("Permissions")
+            }
+
+            OutlinedButton(
+                onClick = {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        val roleManager = context.getSystemService(RoleManager::class.java)
+                        val intent = roleManager?.createRequestRoleIntent(RoleManager.ROLE_CALL_SCREENING)
+                        if (intent != null) {
+                            roleLauncher.launch(intent)
+                        }
+                    } else {
+                        statusBanner = "Android 10+ वर RoleManager द्वारे Call Screening सेट करा."
+                    }
+                },
+                modifier = Modifier.weight(1f)
+            ) {
+                Text("Set Screener")
+            }
+        }
+
+        // मुख्य Switch
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier.padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("अननोन कॉल संरक्षण सुरू ठेवा", fontWeight = FontWeight.Medium)
+                    Switch(
+                        checked = isEnabled,
+                        onCheckedChange = {
+                            isEnabled = it
+                            prefs.isEnabled = it
+                        }
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("ऑटो-SMS रिप्लाय पाठवा", fontWeight = FontWeight.Medium)
+                    Switch(
+                        checked = sendSms,
+                        onCheckedChange = {
+                            sendSms = it
+                            prefs.sendAutoSms = it
+                        }
+                    )
+                }
+
+                Text("कारवाईचा प्रकार:", style = MaterialTheme.typography.labelLarge)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = screenMode == ScreenMode.REJECT_AND_SMS,
+                        onClick = {
+                            screenMode = ScreenMode.REJECT_AND_SMS
+                            prefs.screenMode = ScreenMode.REJECT_AND_SMS
+                        },
+                        label = { Text("Reject + SMS") }
+                    )
+                    FilterChip(
+                        selected = screenMode == ScreenMode.SILENCE_AND_SMS,
+                        onClick = {
+                            screenMode = ScreenMode.SILENCE_AND_SMS
+                            prefs.screenMode = ScreenMode.SILENCE_AND_SMS
+                        },
+                        label = { Text("Silence + SMS") }
+                    )
+                }
+            }
+        }
+
+        // ऑटो-रिप्लाय मेसेज बॉक्स
+        OutlinedTextField(
+            value = replyText,
+            onValueChange = { replyText = it },
+            label = { Text("ऑटो-रिप्लाय मेसेज") },
+            modifier = Modifier.fillMaxWidth(),
+            minLines = 2,
+            maxLines = 4
+        )
+
+        Button(
+            onClick = {
+                prefs.autoReplyMessage = replyText.trim()
+                statusBanner = "ऑटो-रिप्लाय मेसेज सेव्ह केला."
+            },
+            modifier = Modifier.align(Alignment.End)
+        ) {
+            Text("मेसेज सेव्ह करा")
+        }
+
+        // कॉल लॉग हेडर
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("अलिकडील अननोन कॉल्स", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(onClick = { logs = prefs.getLogs() }) {
+                    Text("Refresh")
+                }
+                TextButton(onClick = {
+                    prefs.clearLogs()
+                    logs = emptyList()
+                }) {
+                    Text("Clear")
+                }
+            }
+        }
+
+        // लॉग लिस्ट
+        if (logs.isEmpty()) {
+            Text(
+                text = "अद्याप कोणताही अननोन कॉल नोंदवलेला नाही.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        } else {
+            LazyColumn(
+                modifier = Modifier.fillMaxWidth().weight(1f),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                items(logs) { entry ->
+                    Card(modifier = Modifier.fillMaxWidth()) {
+                        Column(modifier = Modifier.padding(12.dp)) {
+                            Text(text = entry.number, fontWeight = FontWeight.Bold)
+                            Text(text = entry.actionTaken, style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                text = entry.timestamp,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun hasCallScreeningRole(context: Context): Boolean {
+    return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        val roleManager = context.getSystemService(RoleManager::class.java)
+        roleManager?.isRoleHeld(RoleManager.ROLE_CALL_SCREENING) == true
+    } else {
+        true
+    }
+}
